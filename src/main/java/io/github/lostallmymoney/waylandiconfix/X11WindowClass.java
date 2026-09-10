@@ -17,7 +17,7 @@ import org.lwjgl.system.linux.DynamicLinkLoader;
  * The game window's X11 WM_CLASS, which holds two names:
  * <ul>
  *   <li>the instance name, set to the selected icon's app id, which GNOME matches to that icon's desktop entry;</li>
- *   <li>the class name, kept as Minecraft's window title (e.g. "Minecraft* 1.21.11") like in vanilla, so tools that
+ *   <li>the class name, kept as Minecraft's window title (e.g. "Minecraft* 26.2") like in vanilla, so tools that
  *   recognize Minecraft by its class name keep working.</li>
  * </ul>
  *

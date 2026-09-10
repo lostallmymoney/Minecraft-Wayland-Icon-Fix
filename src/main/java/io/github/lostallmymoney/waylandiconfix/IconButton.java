@@ -4,13 +4,14 @@ import com.github.weisj.jsvg.SVGDocument;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.awt.image.BufferedImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import org.lwjgl.glfw.GLFW;
 
 /** Square title-screen button that shows the selected icon and switches to the next one when clicked. */
 public class IconButton extends Button {
@@ -35,7 +36,7 @@ public class IconButton extends Button {
 	private void updateIcon() {
 		Minecraft minecraft = Minecraft.getInstance();
 		String icon = IconFolder.selected();
-		this.setTooltip(Tooltip.create(Component.literal(icon == null ? "No icons found" : icon)));
+		this.setTooltip(Tooltip.create(Component.literal(tooltipText(icon))));
 		SVGDocument document = icon == null ? null : SvgRenderer.load(IconFolder.path(icon));
 		if (document == null) {
 			minecraft.getTextureManager().release(TEXTURE);
@@ -45,6 +46,14 @@ public class IconButton extends Button {
 		int size = ICON_SIZE * minecraft.getWindow().getGuiScale();
 		minecraft.getTextureManager().register(TEXTURE, new DynamicTexture(TEXTURE::toString, toNativeImage(SvgRenderer.render(document, size))));
 		this.textureSize = size;
+	}
+
+	private static String tooltipText(String icon) {
+		if (icon == null) {
+			return "No icons found";
+		}
+		// The dock icon can only switch live on X11; a Wayland app_id is fixed once the window exists.
+		return GLFW.glfwGetPlatform() == GLFW.GLFW_PLATFORM_WAYLAND ? icon + "\nThe dock shows it after a restart" : icon;
 	}
 
 	private static NativeImage toNativeImage(BufferedImage image) {
@@ -59,11 +68,11 @@ public class IconButton extends Button {
 	}
 
 	@Override
-	protected void renderContents(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-		this.renderDefaultSprite(guiGraphics);
+	protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		this.extractDefaultSprite(graphics);
 		if (this.textureSize > 0) {
 			int offset = (BUTTON_SIZE - ICON_SIZE) / 2;
-			guiGraphics.blit(RenderPipelines.GUI_TEXTURED, TEXTURE, this.getX() + offset, this.getY() + offset, 0, 0,
+			graphics.blit(RenderPipelines.GUI_TEXTURED, TEXTURE, this.getX() + offset, this.getY() + offset, 0, 0,
 				ICON_SIZE, ICON_SIZE, this.textureSize, this.textureSize, this.textureSize, this.textureSize);
 		}
 	}
