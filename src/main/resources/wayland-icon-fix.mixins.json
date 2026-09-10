@@ -1,0 +1,12 @@
+{
+	"required": true,
+	"package": "io.github.lostallmymoney.waylandiconfix.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"TitleScreenMixin",
+		"WindowMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

@@ -1,0 +1,33 @@
+{
+	"schemaVersion": 1,
+	"id": "wayland-icon-fix",
+	"version": "${version}",
+	"name": "Wayland Icon Fix",
+	"description": "Makes the Minecraft window icon show up in the GNOME dock on Linux (XWayland and Wayland), with a title-screen button to switch icons.",
+	"authors": [
+		"lostallmymoney"
+	],
+	"contact": {
+		"homepage": "https://github.com/lostallmymoney/Minecraft-Wayland-Icon-Fix",
+		"sources": "https://github.com/lostallmymoney/Minecraft-Wayland-Icon-Fix",
+		"issues": "https://github.com/lostallmymoney/Minecraft-Wayland-Icon-Fix/issues"
+	},
+	"license": "CC0-1.0",
+	"environment": "client",
+	"entrypoints": {
+		"preLaunch": [
+			"io.github.lostallmymoney.waylandiconfix.WaylandIconFix"
+		]
+	},
+	"mixins": [
+		{
+			"config": "wayland-icon-fix.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.19.5",
+		"minecraft": "~1.21.11",
+		"java": ">=21"
+	}
+}
