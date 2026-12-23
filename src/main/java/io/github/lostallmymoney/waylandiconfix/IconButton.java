@@ -4,13 +4,15 @@ import com.github.weisj.jsvg.SVGDocument;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.awt.image.BufferedImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import org.jspecify.annotations.Nullable;
 
 /** Square title-screen button that shows the selected icon and switches to the next one when clicked. */
 public class IconButton extends Button {
@@ -20,6 +22,7 @@ public class IconButton extends Button {
 
 	/** Size in pixels of the uploaded icon texture, or 0 when there is no icon to draw. */
 	private int textureSize;
+	private TextureResources texture;
 
 	public IconButton(int x, int y) {
 		super(x, y, BUTTON_SIZE, BUTTON_SIZE, Component.literal("Switch window icon"), IconButton::onClick, DEFAULT_NARRATION);
@@ -27,7 +30,7 @@ public class IconButton extends Button {
 	}
 
 	private static void onClick(Button button) {
-		WaylandIconFix.switchToNextIcon(Minecraft.getInstance().getWindow().handle());
+		WaylandIconFix.switchToNextIcon();
 		((IconButton) button).updateIcon();
 	}
 
@@ -35,16 +38,28 @@ public class IconButton extends Button {
 	private void updateIcon() {
 		Minecraft minecraft = Minecraft.getInstance();
 		String icon = IconFolder.selected();
-		this.setTooltip(Tooltip.create(Component.literal(icon == null ? "No icons found" : icon)));
+		this.setTooltip(Tooltip.create(Component.literal(tooltipText(icon))));
 		SVGDocument document = icon == null ? null : SvgRenderer.load(IconFolder.path(icon));
-		if (document == null) {
+		if (this.texture != null) {
 			minecraft.getTextureManager().release(TEXTURE);
+			this.texture.close();
+			this.texture = null;
+		}
+		if (document == null) {
 			this.textureSize = 0;
 			return;
 		}
 		int size = ICON_SIZE * minecraft.getWindow().getGuiScale();
-		minecraft.getTextureManager().register(TEXTURE, new DynamicTexture(TEXTURE::toString, toNativeImage(SvgRenderer.render(document, size))));
+		this.texture = TextureResources.from2dImage(TEXTURE::toString, toNativeImage(SvgRenderer.render(document, size)));
+		minecraft.getTextureManager().registerProvider(TEXTURE, new ExternalTextureProvider(this.texture));
 		this.textureSize = size;
+	}
+
+	private static String tooltipText(@Nullable String icon) {
+		if (icon == null) {
+			return "No icons found";
+		}
+		return icon + "\nThe dock shows it after a restart";
 	}
 
 	private static NativeImage toNativeImage(BufferedImage image) {
@@ -59,11 +74,11 @@ public class IconButton extends Button {
 	}
 
 	@Override
-	protected void renderContents(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-		this.renderDefaultSprite(guiGraphics);
+	protected void extractContents(GuiGraphicsExtractor graphics) {
+		this.extractDefaultSprite(graphics);
 		if (this.textureSize > 0) {
 			int offset = (BUTTON_SIZE - ICON_SIZE) / 2;
-			guiGraphics.blit(RenderPipelines.GUI_TEXTURED, TEXTURE, this.getX() + offset, this.getY() + offset, 0, 0,
+			graphics.blit(GuiPipeline.TEXTURED, TEXTURE, this.getX() + offset, this.getY() + offset, 0, 0,
 				ICON_SIZE, ICON_SIZE, this.textureSize, this.textureSize, this.textureSize, this.textureSize);
 		}
 	}

@@ -13,14 +13,13 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 
 /**
- * Maintains one desktop entry per icon in {@code ~/.local/share/applications/wayland-icon-fix/}.
+ * Maintains one desktop entry per icon in {@code ~/.local/share/applications/wayland-icon-fix/}, and copies the
+ * selected icon's entry into place as {@code applications/Minecraft.desktop}.
  *
- * <p>Each icon has an app id, which is both its entry's StartupWMClass and the WM_CLASS instance name (X11) or
- * app_id (Wayland) the game window gets when that icon is selected. GNOME matches the window to the entry and shows
- * the entry's icon.
+ * <p>Every entry's StartupWMClass is "Minecraft", matching the game window's WM_CLASS instance name (X11) or
+ * app_id (Wayland), so GNOME matches the window to the entry in place and shows its icon.
  */
 public final class DesktopEntries {
 	private static final Pattern SVG_ROOT_TAG = Pattern.compile("<svg\\b[^>]*>");
@@ -29,18 +28,17 @@ public final class DesktopEntries {
 	private DesktopEntries() {
 	}
 
-	/** The app id of an icon file, e.g. "Minecraft_2013.svg" -> "wayland-icon-fix.Minecraft_2013". */
-	public static String appId(@Nullable String icon) {
-		if (icon == null) {
-			return WaylandIconFix.MOD_ID;
-		}
-		String name = icon.substring(0, icon.lastIndexOf('.'));
-		return WaylandIconFix.MOD_ID + "." + name.replaceAll("[^A-Za-z0-9_-]", "_");
-	}
+	/**
+	 * The app id is always "Minecraft": it becomes the window's Wayland app_id and X11 WM_CLASS instance name,
+	 * while SDL derives the WM_CLASS class name "Minecraft-<version>" from the app metadata, so tools matching
+	 * Minecraft by its window class keep working.
+	 */
+	public static final String APP_ID = "Minecraft";
 
 	/**
-	 * Writes a desktop entry and a squared copy of the SVG for each icon, and deletes the files of icons that no
-	 * longer exist. Files are only rewritten when their content changes. Does nothing outside Linux.
+	 * Keeps one desktop entry and squared SVG per icon in the mod's folder, and copies the selected icon's entry
+	 * into place as {@code applications/Minecraft.desktop}, where GNOME matches it to the game window. Files are
+	 * only rewritten when their content changes. Does nothing outside Linux.
 	 */
 	public static void sync(List<String> icons) {
 		if (!System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("linux")) {
@@ -50,14 +48,21 @@ public final class DesktopEntries {
 		Set<String> wantedFiles = new HashSet<>();
 		try {
 			Files.createDirectories(folder);
+			String selected = IconFolder.selected();
 			for (String icon : icons) {
-				String appId = appId(icon);
-				Path squaredIcon = folder.resolve(appId + ".svg");
+				String entryName = icon.substring(0, icon.lastIndexOf('.')) + ".desktop";
+				Path squaredIcon = folder.resolve(icon);
 				try {
 					writeIfChanged(squaredIcon, squareViewBox(Files.readString(IconFolder.path(icon))));
-					writeIfChanged(folder.resolve(appId + ".desktop"), desktopEntry(appId, squaredIcon));
-					wantedFiles.add(appId + ".svg");
-					wantedFiles.add(appId + ".desktop");
+					String entry = desktopEntry(squaredIcon);
+					writeIfChanged(folder.resolve(entryName), entry);
+					if (icon.equals(selected)) {
+						// Copy the selected icon's entry into place, directly under applications/, so its
+						// desktop file id is exactly the window's app id.
+						writeIfChanged(folder.getParent().resolve(APP_ID + ".desktop"), entry);
+					}
+					wantedFiles.add(icon);
+					wantedFiles.add(entryName);
 				} catch (IOException e) {
 					LOGGER.error("Failed to write the desktop entry for {}", icon, e);
 				}
@@ -75,12 +80,15 @@ public final class DesktopEntries {
 	/** {@code $XDG_DATA_HOME/applications/wayland-icon-fix}, where XDG_DATA_HOME defaults to {@code ~/.local/share}. */
 	private static Path folder() {
 		String dataHome = System.getenv("XDG_DATA_HOME");
-		Path base = dataHome == null || dataHome.isBlank() ? Path.of(System.getProperty("user.home"), ".local", "share") : Path.of(dataHome);
+		// The XDG spec says a relative XDG_DATA_HOME must be ignored.
+		Path base = dataHome == null || dataHome.isBlank() || !Path.of(dataHome).isAbsolute()
+				? Path.of(System.getProperty("user.home"), ".local", "share")
+				: Path.of(dataHome);
 		return base.resolve("applications").resolve(WaylandIconFix.MOD_ID);
 	}
 
 	/** NoDisplay keeps these entries out of the app grid: they only exist to be matched with the game window. */
-	private static String desktopEntry(String appId, Path icon) {
+	private static String desktopEntry(Path icon) {
 		return """
 			[Desktop Entry]
 			Type=Application
@@ -92,14 +100,38 @@ public final class DesktopEntries {
 			NoDisplay=true
 			StartupWMClass=%s
 			Categories=Game;
-			""".formatted(escapeValue(icon.toAbsolutePath().toString()), exec(), appId);
+			""".formatted(escapeValue(icon.toAbsolutePath().toString()), exec(), APP_ID);
 	}
 
-	/** Relaunches the same Prism Launcher instance if an entry is opened, e.g. from a pinned dock icon. */
+	/**
+	 * Relaunches the game if an entry is opened, e.g. from a pinned dock icon. The launcher is derived from the
+	 * environment instead of assuming one setup: Prism Launcher passes the instance id in INST_ID, other launchers
+	 * are used when they are installed, and with none of them the entry simply does nothing when opened.
+	 */
 	private static String exec() {
-		// Prism Launcher passes the instance id to the game in INST_ID.
 		String instanceId = System.getenv("INST_ID");
-		return instanceId == null || instanceId.isBlank() ? "prismlauncher" : "prismlauncher --launch " + quoteExecArgument(instanceId);
+		if (instanceId != null && !instanceId.isBlank()) {
+			return "prismlauncher --launch " + quoteExecArgument(instanceId);
+		}
+		for (String launcher : List.of("prismlauncher", "minecraft-launcher", "multimc", "atlauncher", "gdlauncher")) {
+			if (onPath(launcher)) {
+				return launcher;
+			}
+		}
+		return "true";
+	}
+
+	private static boolean onPath(String program) {
+		String path = System.getenv("PATH");
+		if (path == null) {
+			return false;
+		}
+		for (String directory : path.split(":")) {
+			if (!directory.isBlank() && Files.isExecutable(Path.of(directory, program))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -119,10 +151,18 @@ public final class DesktopEntries {
 		if (numbers.length != 4) {
 			return svg;
 		}
-		float x = Float.parseFloat(numbers[0]);
-		float y = Float.parseFloat(numbers[1]);
-		float width = Float.parseFloat(numbers[2]);
-		float height = Float.parseFloat(numbers[3]);
+		float x;
+		float y;
+		float width;
+		float height;
+		try {
+			x = Float.parseFloat(numbers[0]);
+			y = Float.parseFloat(numbers[1]);
+			width = Float.parseFloat(numbers[2]);
+			height = Float.parseFloat(numbers[3]);
+		} catch (NumberFormatException e) {
+			return svg;
+		}
 		float side = Math.max(width, height);
 		String squareAttributes = " width=\"512\" height=\"512\" viewBox=\"%s %s %s %s\"".formatted(x - (side - width) / 2, y - (side - height) / 2, side, side);
 		String otherAttributes = rootTag.group().substring("<svg".length()).replaceAll("\\s(width|height|viewBox|preserveAspectRatio)=\"[^\"]*\"", "");

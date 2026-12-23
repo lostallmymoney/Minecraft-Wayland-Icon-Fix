@@ -1,47 +1,39 @@
 package io.github.lostallmymoney.waylandiconfix.mixin;
 
-import com.mojang.blaze3d.platform.DisplayData;
-import com.mojang.blaze3d.platform.IconSet;
-import com.mojang.blaze3d.platform.ScreenManager;
 import com.mojang.blaze3d.platform.Window;
-import com.mojang.blaze3d.platform.WindowEventHandler;
+import com.mojang.renderpearl.api.device.GpuBackend;
 import io.github.lostallmymoney.waylandiconfix.DesktopEntries;
-import io.github.lostallmymoney.waylandiconfix.IconFolder;
-import io.github.lostallmymoney.waylandiconfix.WindowIcon;
-import io.github.lostallmymoney.waylandiconfix.X11WindowClass;
-import net.minecraft.server.packs.PackResources;
-import org.jspecify.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import io.github.lostallmymoney.waylandiconfix.WaylandIconFix;
+import net.fabricmc.loader.api.FabricLoader;
+import org.lwjgl.sdl.SDLHints;
+import org.lwjgl.sdl.SDLInit;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Window.class)
 public abstract class WindowMixin {
 	/**
-	 * Gives the window the selected icon's app id (as its X11 WM_CLASS instance name, or its Wayland app_id), so GNOME
-	 * matches it to that icon's desktop entry as soon as it appears. GLFW reads these hints in glfwCreateWindow, and
-	 * the constructor resets all hints just before, so they are set right before that call.
+	 * Gives the game the app id "Minecraft" right before its window is created, replacing vanilla's
+	 * "com.mojang.minecraft" identifier. SDL uses the identifier as the window's Wayland app_id and X11 WM_CLASS
+	 * instance name, so GNOME matches the window to the Minecraft.desktop entry as soon as it appears. The app
+	 * name and version make the WM_CLASS class name "Minecraft-<version>", so tools that recognize Minecraft by
+	 * its window class keep working.
 	 */
-	@Inject(method = "<init>", at = @At(value = "INVOKE", target = "Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J", remap = false))
-	private void waylandIconFix$setAppId(WindowEventHandler eventHandler, ScreenManager screenManager, DisplayData displayData,
-			@Nullable String fullscreenVideoMode, String title, CallbackInfo ci) {
-		String appId = DesktopEntries.appId(IconFolder.selected());
-		switch (GLFW.glfwGetPlatform()) {
-			case GLFW.GLFW_PLATFORM_X11 -> X11WindowClass.setCreationHints(appId, title);
-			case GLFW.GLFW_PLATFORM_WAYLAND -> GLFW.glfwWindowHintString(GLFW.GLFW_WAYLAND_APP_ID, appId);
-			default -> {
-			}
-		}
-	}
-
-	/** Uses the selected icon instead of the vanilla one, for desktops that read window icons. */
-	@Inject(method = "setIcon", at = @At("HEAD"), cancellable = true)
-	private void waylandIconFix$setSelectedIcon(PackResources packResources, IconSet iconSet, CallbackInfo ci) {
-		String icon = IconFolder.selected();
-		if (icon != null && WindowIcon.set(((Window) (Object) this).handle(), IconFolder.path(icon))) {
-			ci.cancel();
+	@Inject(method = "createWindow", at = @At("HEAD"))
+	private void waylandIconFix$setAppId(GpuBackend backend, int width, int height, String title,
+			CallbackInfoReturnable<Long> cir) {
+		String version = FabricLoader.getInstance().getModContainer("minecraft")
+				.map(container -> container.getMetadata().getVersion().getFriendlyString())
+				.orElse("");
+		String appId = DesktopEntries.APP_ID;
+		try {
+			SDLInit.SDL_SetAppMetadata("Minecraft", version, appId);
+			// The metadata identifier alone does not become the Wayland app_id; SDL reads this hint for it.
+			SDLHints.SDL_SetHint(SDLHints.SDL_HINT_APP_ID, appId);
+		} catch (RuntimeException e) {
+			WaylandIconFix.LOGGER.warn("Could not set SDL application metadata", e);
 		}
 	}
 }
